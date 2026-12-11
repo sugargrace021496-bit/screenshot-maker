@@ -337,6 +337,12 @@ hr{border:0;border-top:1px solid rgba(148,163,184,.18);margin:1px 0}
         <img class="thumb" id="feat-icon-thumb">
         <button class="clear-btn" id="feat-icon-clear">✕ Remove</button>
       </div>
+      <label for="logo-size" style="margin-top:8px;">Logo Size</label>
+      <select id="logo-size" style="width:100%;">
+        <option value="0.79" selected>79% (default)</option>
+        <option value="0.68">68%</option>
+        <option value="0.65">65% (blocky logos)</option>
+      </select>
     </div>
     <div class="group" style="margin-bottom:10px">
       <label>Hero Photo</label>
@@ -3405,9 +3411,9 @@ const PHOTO_FRAME = {
   qr:      { x:-0.3245, y:-0.0006, w:1.625 },  // read straight from promote.pdf
 };
 const SCREEN2_SHIFT = {
-  iphone:  { px:0, py:0, ux:0, uy:0, s2:true, samePhoto:true, ext:47 },   // screen-2 phone 47px wider on its left (Ranfone reference)
-  android: { px:0, py:0, ux:0, uy:0, s2:true, samePhoto:true, ext:47 },   // one phone across screens 1–2; screen-2 phone 47px wider on its left (Ranfone reference)
-  tablet:  { px:0, py:0, ux:0,  uy:0, s2:true },   // carousel: nothing shifts between screens 1 and 2
+  iphone:  { px:-43.75, py:27.75, ux:-43.75, uy:27.75, s2:true, samePhoto:true, ext:47 },   // screen 2: EVERYTHING in the phone (picture, logo, fade, name, button) 43.75px left + 27.75px down (Ranfone reference)   // screen-2 phone 47px wider on its left (Ranfone reference)
+  android: { px:-43.75, py:27.75, ux:0, uy:0, s2:true, samePhoto:true, ext:47 },   // screen 2: picture/logo/fade shift; button + name continue straight across the join   // screen 2: EVERYTHING in the phone (picture, logo, fade, name, button) 43.75px left + 27.75px down (Ranfone reference)   // one phone across screens 1–2; screen-2 phone 47px wider on its left (Ranfone reference)
+  tablet:  { px:-18, py:18, ux:0, uy:0, s2:true, ext:47 },   // screen 2: picture/logo/fade shift; button continues straight across the join   // screen 2: tablet widened on its left; everything inside 18px left + 18px down (Ranfone tablet reference)
 };
 // Photo shape + edge colour (cached). Wide photos (wider than tall) are shown whole, as in promote.pdf (OsiBodyFit):
 // fitted across the screen (1.037× width), centred at 49% height, the rest filled with the photo's own edge colour.
@@ -3466,10 +3472,14 @@ function logoMeta(src) {
     }
     if (x1 < x0) { x0 = 0; y0 = 0; x1 = NW - 1; y1 = NH - 1; }
     const dw = x1 - x0 + 1, dh = y1 - y0 + 1, span = Math.max(dw, dh) / NW;           // design's longest side, in image widths
-    const fitW = Math.min(4, Math.max(0.2, LOGO_DESIGN_FILL / span));                 // image width as a share of the tile
-    // where the image goes so the DESIGN (not the file) is centred in the tile — all as shares of the tile
-    const place = { w: fitW, h: fitW * NH / NW, x: 0.5 - fitW * ((x0 + x1 + 1) / 2) / NW, y: 0.5 - fitW * ((y0 + y1 + 1) / 2) / NW };
-    _logoMeta.set(src, { seeThrough: clear, span, place, fit: Math.min(1.6, Math.max(0.4, LOGO_DESIGN_FILL / span)),
+    // place + fit follow the current Logo Size (worked out each time, so changing the size updates everything)
+    _logoMeta.set(src, { seeThrough: clear, span,
+      get place() {
+        const fitW = Math.min(4, Math.max(0.2, LOGO_DESIGN_FILL / span));             // image width as a share of the tile
+        // where the image goes so the DESIGN (not the file) is centred in the tile — all as shares of the tile
+        return { w: fitW, h: fitW * NH / NW, x: 0.5 - fitW * ((x0 + x1 + 1) / 2) / NW, y: 0.5 - fitW * ((y0 + y1 + 1) / 2) / NW };
+      },
+      get fit() { return Math.min(1.6, Math.max(0.4, LOGO_DESIGN_FILL / span)); },
       tile: clear ? '#ffffff' : `rgb(${bgc.join(',')})` });   // tile = the logo's own background (white for see-through logos)
     if (typeof render === 'function') render();
   };
@@ -3477,7 +3487,10 @@ function logoMeta(src) {
   return null;
 }
 // The logo's design (circle, letters, mark) fills 77.6% of its white tile — as in the OsiBodyFit reference — for every gym.
-const LOGO_DESIGN_FILL = 0.70;   // logo design fills 70% of its tile everywhere (tiles + app icons)
+let LOGO_DESIGN_FILL = 0.79;   // logo design fills this share of its tile everywhere (tiles + app icons); set by the Logo Size option (default 79%)
+document.addEventListener('change', e => {
+  if (e.target && e.target.id === 'logo-size') { LOGO_DESIGN_FILL = parseFloat(e.target.value) || 0.79; if (typeof render === 'function') render(); }
+});
 const logoFit = src => { const m = logoMeta(src); return m ? m.fit : 0.9; };
 // Where the logo image sits in its tile (shares of the tile) so the design is centred and fills LOGO_DESIGN_FILL
 const logoPlace = src => { const m = logoMeta(src); return (m && m.place) || { w: 0.9, h: 0.9, x: 0.05, y: 0.05 }; };
@@ -3500,10 +3513,10 @@ function heroImg(src) {
 }
 function heroImgReady(src) { if (!src) return Promise.resolve(); heroImg(src); return _heroImgs.get(src).p; }
 const _heroComp = new Map();
-function heroComposite(src, sw, sh, left, top, width, fill, grad) {
+function heroComposite(src, sw, sh, left, top, width, fill, grad, gy = 0) {
   const im = heroImg(src); if (!im || !(sw > 0 && sh > 0)) return null;
   const q = Math.max(1, Math.min(3, Math.sqrt(9e6 / (sw * sh))));
-  const key = [src.length, src.slice(-40), sw, sh, left.toFixed(2), top.toFixed(2), width.toFixed(2), fill, grad, q.toFixed(2)].join('|');
+  const key = [src.length, src.slice(-40), sw, sh, left.toFixed(2), top.toFixed(2), width.toFixed(2), fill, grad, q.toFixed(2), gy].join('|');
   if (_heroComp.has(key)) return _heroComp.get(key);
   const W = Math.round(sw * q), H = Math.round(sh * q);
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
@@ -3512,7 +3525,7 @@ function heroComposite(src, sw, sh, left, top, width, fill, grad) {
   const w = width * q, h = w * im.naturalHeight / im.naturalWidth;
   x.drawImage(im, left * q, top * q, w, h);
   // colour fade: same stops as the CSS gradient ("to top": 0% = bottom)
-  const g = x.createLinearGradient(0, H, 0, 0), re = /rgba\(([^)]+)\)\s*([\d.]+)%/g; let m, n = 0;
+  const g = x.createLinearGradient(0, H + gy * q, 0, gy * q), re = /rgba\(([^)]+)\)\s*([\d.]+)%/g; let m, n = 0;
   while ((m = re.exec(grad))) { g.addColorStop(Math.min(1, Math.max(0, +m[2] / 100)), `rgba(${m[1]})`); n++; }
   if (n) { x.fillStyle = g; x.fillRect(0, 0, W, H); }
   const url = c.toDataURL('image/jpeg', 0.95);
@@ -3532,7 +3545,7 @@ function plainPlace(HM, sw, sh, tabletDevice, phone, S2) {
     // re-measured from the Ranfone Training Systems iPhone + Android references (logo 61% of the phone width,
     // centred at 46.9% across and 41.4% down)
     const w = 0.610 * sw / bw, h = w / HM.aspect;
-    return { l: 0.469 * sw - cxB * w + S2.ux, t: 0.414 * sh - cyB * h + S2.uy, w };
+    return { l: 0.5148 * sw - cxB * w + S2.px, t: 0.4010 * sh - cyB * h + S2.py, w };   // centre 51.5% / 40.1% on screen 1; screen 2 adds the screen-2 shift
   }
   const tk = tabletDevice ? 0.592 : 1, w = 0.848 * tk * sw / bw, h = w / HM.aspect;
   return { l: (0.469 - 0.424 * tk) * sw - HM.box.x0 * w + S2.px, t: (0.49 * sh + 0.035 * tk * sw) - cyB * h + S2.py, w };
@@ -3572,7 +3585,7 @@ function splashHTML(sw, sh, bg, hero, logoImg, name, nameGroupDown, tabletDevice
     const t = sw / 1770, T = v => Math.round(v * t);
     padX = T(TAB_SPLASH.left); logoSz = T(TAB_SPLASH.logo); logoBR = T(TAB_SPLASH.logo * 0.24);
     btnH = T(TAB_SPLASH.btnH); btnTop = sh - T(TAB_SPLASH.btnBot) - btnH; btnMx = T(TAB_SPLASH.left); btnMxR = T(TAB_SPLASH.btnMxR);
-    btnMx = T(150); btnMxR = btnMx;
+    btnMx = T(65); btnMxR = T(72);   // button lined up with the name on the left; right end as in the Ranfone tablet reference
     btnBR = T(TAB_SPLASH.btnH / 2); btnFs = T(TAB_SPLASH.btnFs); btnBW = (2 * t).toFixed(2);
     nameFs = T(TAB_SPLASH.nameFs); nameTop = sh - T(TAB_SPLASH.nameFromBot);
     logoTop = sh - T(TAB_SPLASH.logoFromBot);
@@ -3583,7 +3596,8 @@ function splashHTML(sw, sh, bg, hero, logoImg, name, nameGroupDown, tabletDevice
     padX = D(I.left); logoSz = D(I.logo); logoBR = D(I.logo * 0.24);
     btnH = D(I.btnH); btnTop = sh - D(I.btnBot) - btnH; btnMx = D(I.btnMx); btnBR = D(I.btnH / 2); btnFs = D(I.btnFs);
     if (I.btnMxR != null) btnMxR = D(I.btnMxR);
-    if (window._btnSym) { btnMx = D(82.4); btnMxR = D(82.4); }   // same box on both screens (continuous phone)   // iPhone: button box the same distance from the right edge as from the left
+    if (window._btnSym) { btnMx = D(82.4); btnMxR = D(82.4); }
+    if (window._btnExtR) btnMxR -= window._btnExtR * sw / 955;   // screen 1: button continues past the join with the phone (Ranfone reference)   // same box on both screens (continuous phone)   // iPhone: button box the same distance from the right edge as from the left
     if (I.btnBW != null) btnBW = (I.btnBW * m).toFixed(2);
     if (I.exact) btnFs = +(I.btnFs * m).toFixed(2);
     nameTop = sh - D(I.nameFromBot); logoTop = sh - D(I.logoFromBot);
@@ -3605,14 +3619,25 @@ function splashHTML(sw, sh, bg, hero, logoImg, name, nameGroupDown, tabletDevice
   // long names: up to 2 lines inside the phone (shrinking if needed, never below 70%); the logo moves up
   // with the extra line so the gap to the button stays as in the references
   let nameMaxW = sw - nameX - padX;
-  if (window._splashVis) {                                  // screens 1–2: only the part of the phone visible on screen 1
+  if (false && window._splashVis) {                        // (off) like the references, the name may run across onto screen 2
     const V = window._splashVis, k = sw / V.W, t = V.tilt * Math.PI / 180;
     const v = (nameTop - 0.25 * nameFs) / k;                // first line's baseline, full-size px from the phone's top
     const uEdge = V.W / 2 + (V.edge - 40 - V.cx + (v - V.H / 2) * Math.sin(t)) / Math.cos(t);
     nameMaxW = Math.max(sw * 0.25, Math.min(nameMaxW, uEdge * k - nameX));
   }
   let NW = wrapName([String(name || '')], nameFs, 600, 0, nameMaxW, 2);
-  if (window._splashVis) {
+  let phoneOneLine = false;
+  if (iosDevice === true) {
+    // iPhone / Android screens 1–2 (Ranfone + Golden Bird references): the name stays on ONE line and may run
+    // across onto screen 2; if it is wider than 82.7% of the phone it shrinks just enough to fit that width.
+    // Only names that would need to go below 70% still wrap onto 2 lines (rule below).
+    const nm1 = String(name || '').trim(), lim = sw - nameX;   // full size unless wider than the phone
+    _wrapCtx.font = `600 ${nameFs}px Poppins, Inter, sans-serif`;
+    const w1 = _wrapCtx.measureText(nm1).actualBoundingBoxRight;
+    const f1 = w1 > lim ? Math.floor(nameFs * lim / w1 * 10) / 10 : nameFs;
+    if (nm1 && f1 >= nameFs * 0.7) { NW = { lines: [nm1], fs: f1 }; phoneOneLine = true; }
+  }
+  if (window._splashVis && !phoneOneLine) {
     // Screens 1–2 (iOS / Android / Tablet): fill the FIRST line first. If the name doesn't fit on one
     // line, every word except the last goes on line 1 and the last word on line 2; the size comes down
     // just enough for line 1 to fit (never below 50% of the reference size).
@@ -3626,7 +3651,8 @@ function splashHTML(sw, sh, bg, hero, logoImg, name, nameGroupDown, tabletDevice
     }
   }
   const NLH = NW.fs * 1.1, nameLines = NW.lines.length ? NW.lines : [String(name || '')];
-  { const bottom = nameTop + nameFs, newTop = bottom - NW.fs - (nameLines.length - 1) * NLH, up = nameTop - newTop;
+  if (phoneOneLine) { nameFs = NW.fs; }              // one line: the name keeps its top where it was (as in the references)
+  else { const bottom = nameTop + nameFs, newTop = bottom - NW.fs - (nameLines.length - 1) * NLH, up = nameTop - newTop;
     nameTop = newTop; logoTop -= up; nameFs = NW.fs; }
   // QR flyer PDF: record where the phone's logo / name / button sit, and (when asked) leave them out of the picture
   const SV = (iosDevice === QR_SPLASH && window._splashVec) ? window._splashVec : null;
@@ -3646,14 +3672,20 @@ function splashHTML(sw, sh, bg, hero, logoImg, name, nameGroupDown, tabletDevice
       // placed by the photo's centre (not its top), so photos of any shape land like the reference:
       // the photo's 3:4 middle is F.w × the phone width, centred at (F.cx, F.cy) of the phone
       const F = PHOTO_FRAME[isS2 ? 'iphone2' : 'iphone1'];
-      const cf = HM.aspect > 0.75 ? 0.75 / HM.aspect : 1;           // share of the photo's width that is its 3:4 middle
-      const wd = F.w * sw / cf, ht = wd / HM.aspect;
-      PL = { l: F.cx * sw - wd / 2 + S2.px, t: F.cy * sh - ht / 2 + S2.py, w: wd };
+      // size: just fill the phone (like Android), never zoom in more than that
+      const wd = Math.max(sw, sh * HM.aspect), ht = wd / HM.aspect;
+      // position from the reference, but never leave a gap at any edge of the phone
+      let l0 = F.cx * sw - wd / 2, t0 = F.cy * sh - ht / 2;
+      l0 = Math.min(0, Math.max(sw - wd, l0)); t0 = Math.min(0, Math.max(sh - ht, t0));
+      PL = { l: Math.min(0, Math.max(sw - wd, l0 + S2.px)), t: Math.min(0, Math.max(sh - ht, t0 + S2.py)), w: wd };
     } else { // Hero photo fills the device screen exactly as uploaded (cover, centred): fits the tablet, trimmed on the others
-      const cw2 = Math.max(sw, sh * HM.aspect);
-      PL = { l: (sw - cw2) / 2 + S2.px, t: (sh - cw2 / HM.aspect) / 2 + S2.py, w: cw2 }; }
+      const cw2 = Math.max(sw, sh * HM.aspect), ch2 = cw2 / HM.aspect;
+      // shifted on screen 2, but never leaving a gap at any edge of the phone (no dark edge showing)
+      // (logo-on-white images: no limit needed — any gap is filled with the image's own background colour)
+      PL = HM.plain ? { l: (sw - cw2) / 2 + S2.px, t: (sh - ch2) / 2 + S2.py, w: cw2 }
+                    : { l: Math.min(0, Math.max(sw - cw2, (sw - cw2) / 2 + S2.px)), t: Math.min(0, Math.max(sh - ch2, (sh - ch2) / 2 + S2.py)), w: cw2 }; }
   }
-  const COMP = PL ? heroComposite(hero, sw, sh, PL.l, PL.t, PL.w, (HM.plain || HM.aspect > 1) ? HM.edge : '#111', grad) : null;
+  const COMP = PL ? heroComposite(hero, sw, sh, PL.l, PL.t, PL.w, (HM.plain || HM.aspect > 1) ? HM.edge : '#111', grad, (iosDevice === true || tabletDevice) ? S2.py : 0) : null;
   return `
     ${COMP ? `<div style="position:absolute;inset:0;background-image:url('${COMP}');background-size:100% 100%;background-repeat:no-repeat;"></div>` : `
     <div style="position:absolute;inset:0;overflow:hidden;background-color:${(HM && (HM.plain || HM.aspect > 1)) ? HM.edge : '#111'};${(hero && !HF)?`background-image:url('${hero}');background-size:cover;background-position:center;background-repeat:no-repeat;`:''}">
@@ -4221,7 +4253,7 @@ function buildHTML(layout, sc, pw, ph, screenOverride) {
     // Use the platform being rendered, not the currently selected UI tab. This keeps JPG 1–2 perfectly aligned in direct and ZIP exports.
     // Tablet: screen 2 continues as if the gap between the screenshots (12px at 172px wide in the gallery
     // ≈ 143px at full size) were part of the picture, so the tablet reads as one continuous image across the gap.
-    const SEAM_GAP = { tablet: 158, iphone: 0, android: 0 };   // iPhone + Android: no gap — the phone runs edge to edge across screens 1–2 (references)
+    const SEAM_GAP = { tablet: 0, iphone: 0, android: 0 };   // tablet too: no gap at the join (Ranfone tablet reference)   // iPhone + Android: no gap — the phone runs edge to edge across screens 1–2 (references)
     //   // A: screen-2 phone a little lower so the cut looks straighter   // measured: preview gap 12px at 95.6px (phones) / 155.2px (tablet) wide   // Android screen-2 phone 10px left of iPhone's setting   // iPhone: screen-2 phone moved 40px right (approved)   // iPhone: 12px at 106px wide in the gallery
     const off = (screen === 2) ? SIZES[layout].w + (SEAM_GAP[layout] || 0) : 0;
     const pl = S(PCX - PW / 2 - off), pt = S(PCY - PH / 2), cw = S(PW), chh = S(PH);
@@ -4247,7 +4279,7 @@ function buildHTML(layout, sc, pw, ph, screenOverride) {
     const s2 = screen === 2 ? SCREEN2_SHIFT[layout] : null;
     const ext = (s2 && s2.ext) ? s2.ext : 0;            // screen-2 phone drawn wider on its left (Android reference)
     // join: px of a wider phone behind this one (screen 2): square left corners + continuous gloss, so the two read as ONE phone
-    const devBox = (dl, dt, s2v, leftBorder, join = 0) => { const R = join ? `0 ${RAD}px ${RAD}px 0` : `${RAD}px`; return `
+    const devBox = (dl, dt, s2v, leftBorder, join = 0, joinR = 0) => { const R = join ? `0 ${RAD}px ${RAD}px 0` : joinR ? `${RAD}px 0 0 ${RAD}px` : `${RAD}px`; return `
       <div style="position:absolute;left:${dl}px;top:${dt}px;width:${cw}px;height:${chh}px;z-index:2;
         border-radius:${R};transform:rotate(${TILT}deg);transform-origin:center center;">
         <div style="width:100%;height:100%;border-radius:${R};overflow:hidden;position:relative;
@@ -4260,16 +4292,25 @@ function buildHTML(layout, sc, pw, ph, screenOverride) {
         </div>
         ${(layout === 'iphone' || layout === 'android' || layout === 'tablet') ? `<div style="position:absolute;inset:0;pointer-events:none;z-index:10;box-sizing:border-box;border-radius:${R};
           border-style:solid;border-width:${hair((3 * cw / (layout === 'tablet' ? 1770 : 955)))[0].toFixed(2)}px;
-          border-top-color:rgba(255,255,255,${aw(0.15, (hair((3 * cw / (layout === 'tablet' ? 1770 : 955)))[1] * outlineK(bg)))});border-right-color:rgba(255,255,255,${aw(0.15, (hair((3 * cw / (layout === 'tablet' ? 1770 : 955)))[1] * outlineK(bg)))});
+          border-top-color:rgba(255,255,255,${aw(0.15, (hair((3 * cw / (layout === 'tablet' ? 1770 : 955)))[1] * outlineK(bg)))});border-right-color:${joinR ? 'rgba(255,255,255,0)' : `rgba(255,255,255,${aw(0.15, (hair((3 * cw / (layout === 'tablet' ? 1770 : 955)))[1] * outlineK(bg)))})`};
           border-left-color:${(leftBorder === 'rgba(255,255,255,0)' && layout !== 'tablet') ? 'rgba(255,255,255,0)' : `rgba(255,255,255,${aw(0.15, (hair((3 * cw / (layout === 'tablet' ? 1770 : 955)))[1] * outlineK(bg)))})`};border-bottom-color:rgba(255,255,255,${aw(0.15, (hair((3 * cw / (layout === 'tablet' ? 1770 : 955)))[1] * outlineK(bg)))});"></div>` : ''}
       </div>`; };   // device outline: 15% white on every side (dark colours only)
     // the extension: an identical phone 'ext' px to the left (behind), with its content moved back so it lines up
     const extBox = ext ? devBox((pl - ext * 0.866 * sc).toFixed(2), (pt - ext * 0.5 * sc).toFixed(2),
                                 Object.assign({}, s2, { px: s2.px + ext, ux: s2.ux + ext, pcx: (s2.pcx || 0) + ext }), 'rgba(255,255,255,0.95)') : '';
+    // screen 1 (iPhone / Android): the phone continues 47px past its right side (Ranfone reference), so its
+    // bottom-right corner and the button's end sit past the join, like screen 2's extension on the left
+    const ext1 = (screen === 1 && (layout === 'iphone' || layout === 'android')) ? 47 : 0;
+    if (ext1) window._btnExtR = ext1;
+    const extBoxR = ext1 ? devBox((pl + ext1 * 0.866 * sc).toFixed(2), (pt + ext1 * 0.5 * sc).toFixed(2),
+                                  { px: -ext1, py: 0, ux: -ext1, uy: 0, pcx: -ext1, s2: false }, 'rgba(255,255,255,0)') : '';
+    const mainBox = devBox(pl, pt, s2, (ext || layout === 'tablet') ? 'rgba(255,255,255,0)' : 'rgba(255,255,255,0.95)', ext ? +(ext * cw / 955).toFixed(2) : 0, ext1 ? 1 : 0);
+    window._btnExtR = 0;
     const phone = `
       ${sh}
       ${extBox}
-      ${devBox(pl, pt, s2, (ext || layout === 'tablet') ? 'rgba(255,255,255,0)' : 'rgba(255,255,255,0.95)', ext ? +(ext * cw / 955).toFixed(2) : 0)}`;
+      ${extBoxR}
+      ${mainBox}`;
 
     let overlay = '';
     if (screen === 1) {
